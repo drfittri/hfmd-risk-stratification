@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HFMD risk stratification · Kuala Krai, Kelantan, 2016–2022</title>
+<meta name="description" content="A six-domain risk instrument for hand, foot and mouth disease in a Malaysian district: what it measures, the 13 of 98 premises it has been applied to, why its apparent validation is an artefact of ordering, and what the surveillance thresholds beside it do to a signal.">
+<meta name="author" content="Mohd Fittri Fahmi Fauzi">
+
+<meta property="og:title" content="HFMD risk stratification · Kuala Krai, 2016–2022">
+<meta property="og:description" content="A risk-targeting instrument scored on 13 of 98 childcare premises, authored 56 days after the outbreaks it appears to identify. What it can and cannot be asked to do.">
+<meta property="og:type" content="website">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400;14..32,500;14..32,600;14..32,700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🖐️</text></svg>">
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ==================== top bar ==================== -->
+  <header class="topbar">
+    <div class="brand">
+      <b>HFMD risk stratification</b>
+      <span id="brand-meta"></span>
+    </div>
+
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" aria-controls="p-overview"   aria-selected="true">Overview</button>
+      <button role="tab" aria-controls="p-instrument" aria-selected="false">Instrument</button>
+      <button role="tab" aria-controls="p-coverage"   aria-selected="false">Coverage</button>
+      <button role="tab" aria-controls="p-burden"     aria-selected="false">Burden</button>
+      <button role="tab" aria-controls="p-thresholds" aria-selected="false">Thresholds</button>
+      <button role="tab" aria-controls="p-validation" aria-selected="false">Validation</button>
+      <button role="tab" aria-controls="p-targeting"  aria-selected="false">Targeting</button>
+      <button role="tab" aria-controls="p-notes"      aria-selected="false">Notes</button>
+    </nav>
+
+    <div class="controls">
+      <button class="btn" id="theme" type="button" aria-label="Switch colour theme">
+        <span id="theme-icon">◐</span><span id="theme-label">Theme</span>
+      </button>
+      <a class="btn" href="https://github.com/drfittri/hfmd-risk-stratification">
+        <span>↗</span><span>Code</span>
+      </a>
+    </div>
+  </header>
+
+  <!-- ==================== panels ==================== -->
+  <main class="stage">
+
+    <!-- 1 · overview -->
+    <section class="panel" id="p-overview" role="tabpanel">
+      <div class="tiles" id="tiles"></div>
+      <div id="fig-argument"></div>
+      <div id="fig-years"></div>
+    </section>
+
+    <!-- 2 · instrument -->
+    <section class="panel" id="p-instrument" role="tabpanel">
+      <div id="fig-matrix"></div>
+      <div id="fig-items"></div>
+      <div id="fig-scores"></div>
+    </section>
+
+    <!-- 3 · coverage -->
+    <section class="panel" id="p-coverage" role="tabpanel">
+      <div id="fig-frame"></div>
+      <div id="fig-projection"></div>
+      <div id="fig-coverage-note"></div>
+    </section>
+
+    <!-- 4 · burden -->
+    <section class="panel" id="p-burden" role="tabpanel">
+      <div id="fig-epicurve"></div>
+      <div id="fig-age"></div>
+      <div id="fig-detection"></div>
+      <div id="fig-mukim"></div>
+    </section>
+
+    <!-- 5 · thresholds -->
+    <section class="panel" id="p-thresholds" role="tabpanel">
+      <div id="fig-channel"></div>
+      <div id="fig-formula"></div>
+      <div id="fig-sensitivity"></div>
+      <div id="fig-dispersion"></div>
+    </section>
+
+    <!-- 6 · validation -->
+    <section class="panel" id="p-validation" role="tabpanel">
+      <div id="fig-ordering"></div>
+      <div id="fig-twobytwo"></div>
+      <div id="fig-attack"></div>
+      <div id="fig-power"></div>
+    </section>
+
+    <!-- 7 · targeting -->
+    <section class="panel" id="p-targeting" role="tabpanel">
+      <div id="fig-ranking"></div>
+      <div id="fig-capacity"></div>
+      <div id="fig-decision"></div>
+    </section>
+
+    <!-- 8 · notes -->
+    <section class="panel" id="p-notes" role="tabpanel">
+      <article class="card">
+        <h2>Implications</h2>
+        <div class="recs" id="recs"></div>
+      </article>
+      <article class="card">
+        <h2>Limitations</h2>
+        <ul class="lims" id="lims"></ul>
+      </article>
+      <article class="card">
+        <h2>Data and method</h2>
+        <div id="method"></div>
+        <p class="byline" id="byline"></p>
+      </article>
+    </section>
+
+  </main>
+</div>
+
+<script type="module" src="assets/app.js"></script>
+</body>
+</html>

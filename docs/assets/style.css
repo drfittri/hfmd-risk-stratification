@@ -1,0 +1,460 @@
+/* ==========================================================================
+   HFMD risk stratification · single-view tabbed dashboard.
+
+   The page is exactly one landscape viewport. Nothing scrolls: the shell is a
+   two-row grid (top bar, stage) and each panel is a grid whose cells are sized
+   in fractions of the stage. Figures scale into their cell through the SVG
+   viewBox, so a chart never sets the page height.
+
+   Palette values come from the data-viz reference palette and were validated
+   with scripts/validate_palette.js. Do not hand-tune the series colours: the
+   ordinal ramp and the categorical order both passed the gate as a set.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* surfaces and ink */
+  --plane:        #f9f9f7;
+  --surface:      #fcfcfb;
+  --surface-2:    #f3f3f0;
+  --ink:          #0b0b0b;
+  --ink-2:        #52514e;
+  --muted:        #898781;
+  --grid:         #e1e0d9;
+  --axis:         #c3c2b7;
+  --hairline:     rgba(11, 11, 11, 0.10);
+
+  /* ordinal ramp: low, medium and high risk are ordered levels of one
+     quantity, so they are one hue stepped light to dark rather than three
+     unrelated categorical colours. Carried over unchanged from the companion
+     dengue piece so the two read as one portfolio. */
+  --risk-low: #86b6ef;
+  --risk-medium:   #2a78d6;
+  --risk-high:    #104281;
+
+  /* categorical slots, in validated order */
+  --cat-1: #2a78d6;
+  --cat-2: #008300;
+  --cat-3: #e87ba4;
+  --cat-4: #eda100;
+  --cat-5: #1baf7a;
+  --cat-6: #eb6834;
+
+  /* status, reserved, never used as a series */
+  --good:     #0ca30c;
+  --warning:  #fab219;
+  --serious:  #ec835a;
+  --critical: #d03b3b;
+
+  --accent: #104281;
+
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  --radius: 8px;
+  --gap: 10px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --plane:     #0d0d0d;
+    --surface:   #1a1a19;
+    --surface-2: #232322;
+    --ink:       #ffffff;
+    --ink-2:     #c3c2b7;
+    --muted:     #898781;
+    --grid:      #2c2c2a;
+    --axis:      #383835;
+    --hairline:  rgba(255, 255, 255, 0.10);
+
+    --risk-low: #9ec5f4;
+    --risk-medium:   #3987e5;
+    --risk-high:    #184f95;
+
+    --cat-1: #3987e5;
+    --cat-2: #008300;
+    --cat-3: #d55181;
+    --cat-4: #c98500;
+    --cat-5: #199e70;
+    --cat-6: #d95926;
+
+    --accent: #9ec5f4;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --plane:     #0d0d0d;
+  --surface:   #1a1a19;
+  --surface-2: #232322;
+  --ink:       #ffffff;
+  --ink-2:     #c3c2b7;
+  --muted:     #898781;
+  --grid:      #2c2c2a;
+  --axis:      #383835;
+  --hairline:  rgba(255, 255, 255, 0.10);
+
+  --risk-low: #9ec5f4;
+  --risk-medium:   #3987e5;
+  --risk-high:    #184f95;
+
+  --cat-1: #3987e5;
+  --cat-2: #008300;
+  --cat-3: #d55181;
+  --cat-4: #c98500;
+  --cat-5: #199e70;
+  --cat-6: #d95926;
+
+  --accent: #9ec5f4;
+}
+
+/* --------------------------------------------------------------------------
+   base
+   -------------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+
+html, body { height: 100%; overflow: hidden; }
+
+body {
+  margin: 0;
+  background: var(--plane);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "kern" 1, "liga" 1;
+}
+
+h2, h3 { font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0; }
+a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* --------------------------------------------------------------------------
+   shell
+   -------------------------------------------------------------------------- */
+.app {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.topbar {
+  display: flex; align-items: center; gap: 16px;
+  padding: 0 14px; height: 50px; min-width: 0;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+/* The brand strip yields first: it is the only element here that may be
+   truncated without costing the reader a control. */
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 0 1 auto; }
+.brand b { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+.brand span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.tabs { display: flex; gap: 2px; flex: 0 0 auto; margin-left: auto; }
+.tabs button {
+  appearance: none; border: 0; background: none; cursor: pointer;
+  font-family: var(--sans); font-size: 12.5px; color: var(--muted);
+  padding: 6px 11px; border-radius: 6px; white-space: nowrap;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
+}
+.tabs button:hover { background: var(--surface-2); color: var(--ink); }
+.tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+.tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.controls { display: flex; gap: 8px; }
+.btn {
+  appearance: none; border: 1px solid var(--hairline); background: var(--surface);
+  color: var(--ink-2); font-family: var(--sans); font-size: 11.5px;
+  padding: 5px 9px; border-radius: 6px; cursor: pointer; text-decoration: none;
+  display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+}
+.btn:hover { background: var(--surface-2); color: var(--ink); border-color: var(--axis); }
+
+/* --------------------------------------------------------------------------
+   stage and panels
+
+   Every panel is a fixed grid. Cells are fractions of the stage, so adding a
+   figure to a panel means giving it a cell, not making the page taller.
+   -------------------------------------------------------------------------- */
+.stage { min-height: 0; min-width: 0; position: relative; }
+
+.panel {
+  position: absolute; inset: 0;
+  padding: var(--gap);
+  gap: var(--gap);
+  display: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+.panel.on { display: grid; animation: panel-in 200ms var(--ease); }
+@keyframes panel-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Each figure is rendered into a placeholder div in the markup. The
+   placeholder is the grid item, so it has to hand its whole cell to the
+   figure the renderer puts inside it. */
+.panel > div:not(.tiles) { display: flex; min-height: 0; min-width: 0; }
+.panel > div:not(.tiles) > .fig { flex: 1; min-height: 0; min-width: 0; }
+
+/* 1 · overview: metric row, then the argument beside the burden series */
+#p-overview { grid-template-rows: auto minmax(0, 1fr); }
+#p-overview .tiles { grid-column: 1 / -1; }
+
+/* 2 · instrument: the premise matrix full width, then two half-width figures */
+#p-instrument { grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); }
+#p-instrument > #fig-matrix { grid-column: 1 / -1; }
+
+/* 3 · coverage: the frame funnel beside the projection, then the note */
+#p-coverage { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+
+/* 4 · burden: full-width epidemic curve, then three across */
+#p-burden {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+#p-burden > #fig-epicurve { grid-column: 1 / -1; }
+
+/* 5 · thresholds: full-width channel, then three across */
+#p-thresholds {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+#p-thresholds > #fig-channel { grid-column: 1 / -1; }
+
+/* 6 · validation: the ordering timeline full width, then three across */
+#p-validation {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 0.85fr) minmax(0, 1fr);
+}
+#p-validation > #fig-ordering { grid-column: 1 / -1; }
+
+/* 7 · targeting: the ranking beside the capacity curve and the decision */
+#p-targeting { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr); }
+
+/* 8 · notes: three text columns */
+#p-notes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* --------------------------------------------------------------------------
+   metric tiles
+   -------------------------------------------------------------------------- */
+.tiles {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px; background: var(--hairline);
+  border: 1px solid var(--hairline); border-radius: var(--radius); overflow: hidden;
+}
+.tile { background: var(--surface); padding: 10px 14px; }
+.tile .k { font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.tile .v { font-family: var(--mono); font-size: 24px; font-weight: 500; color: var(--ink); letter-spacing: -0.02em; line-height: 1.25; }
+.tile .v .unit { font-size: 13px; color: var(--muted); margin-left: 2px; letter-spacing: 0; }
+.tile .d { font-size: 11px; color: var(--ink-2); line-height: 1.4; }
+
+/* --------------------------------------------------------------------------
+   figures
+
+   .fig is a flex column: head and note size to content, body takes the rest.
+   The SVG is absolutely positioned inside the body so that its intrinsic
+   aspect ratio can never push the card taller than its cell.
+   -------------------------------------------------------------------------- */
+.fig, .card {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  min-height: 0; min-width: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+.fig-head { flex: none; padding-right: 74px; }
+.fig-title { font-size: 13px; font-weight: 600; color: var(--ink); margin: 0; line-height: 1.25; letter-spacing: -0.01em; }
+.fig-sub { font-size: 11px; color: var(--ink-2); margin: 3px 0 0; line-height: 1.35; }
+.fig-note { flex: none; font-size: 10.5px; color: var(--muted); margin: 6px 0 0; padding-top: 5px; border-top: 1px solid var(--hairline); line-height: 1.4; }
+
+.fig-body { flex: 1; min-height: 0; margin-top: 6px; position: relative; }
+.fig-body > svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* legend */
+.legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; font-size: 10.5px; color: var(--ink-2); }
+.legend .item { display: flex; align-items: center; gap: 5px; }
+.legend .swatch { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.legend .swatch.line { height: 2.5px; border-radius: 2px; width: 13px; }
+.legend .swatch.dash { height: 0; border-radius: 0; border-top: 2px dashed currentColor; width: 13px; }
+
+/* axes */
+.ax text { font-family: var(--sans); font-size: 11px; fill: var(--muted); }
+.ax line { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
+.ax .base { stroke: var(--axis); }
+.ax-title { font-family: var(--sans); font-size: 11px; fill: var(--muted); font-weight: 500; }
+.mark-label { font-family: var(--mono); font-size: 10.5px; fill: var(--ink-2); font-variant-numeric: tabular-nums; }
+
+/* tooltip */
+.tip {
+  position: absolute; pointer-events: none; z-index: 40;
+  background: var(--ink); color: var(--plane);
+  border-radius: 6px; padding: 7px 9px;
+  font-size: 11.5px; line-height: 1.45;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
+  opacity: 0; transform: translate(-50%, -118%) scale(0.97);
+  transition: opacity 110ms var(--ease), transform 110ms var(--ease);
+  white-space: nowrap; max-width: 280px;
+}
+.tip.on { opacity: 1; transform: translate(-50%, -128%) scale(1); }
+.tip .t { font-weight: 650; margin-bottom: 3px; }
+.tip .r { display: flex; align-items: center; gap: 7px; justify-content: space-between; }
+.tip .r .lbl { display: flex; align-items: center; gap: 5px; opacity: 0.82; }
+.tip .r .sw { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.tip .r .val { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.tip .foot { margin-top: 4px; padding-top: 4px; border-top: 1px solid rgba(255,255,255,0.16); opacity: 0.66; font-size: 10.5px; white-space: normal; }
+
+/* --------------------------------------------------------------------------
+   tables
+
+   Identity is never carried by colour alone, so every chart keeps its table
+   view. In a fixed viewport the table opens as an overlay on its own figure
+   rather than displacing the layout.
+   -------------------------------------------------------------------------- */
+table { border-collapse: collapse; width: 100%; font-size: 11.5px; }
+thead th {
+  text-align: left; font-weight: 600; color: var(--muted);
+  font-size: 9.5px; letter-spacing: 0.05em; text-transform: uppercase;
+  padding: 0 10px 6px 0; border-bottom: 1px solid var(--axis); white-space: nowrap;
+  position: sticky; top: 0; background: var(--surface);
+}
+tbody td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--grid); color: var(--ink-2); vertical-align: top; }
+tbody tr:last-child td { border-bottom: 0; }
+td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; padding-right: 14px; }
+tbody tr.em td { color: var(--ink); font-weight: 600; }
+
+/* Anchored to the card, not the plot: at the foot of the body it lands on the
+   x-axis labels of every time series. */
+.table-toggle {
+  position: absolute; right: 10px; top: 8px; z-index: 6;
+  font-size: 10px; color: var(--muted);
+  background: var(--surface); border: 1px solid var(--hairline);
+  cursor: pointer; padding: 2px 6px; border-radius: 5px; font-family: var(--sans);
+}
+.table-toggle:hover { color: var(--ink); border-color: var(--axis); }
+
+.table-view {
+  position: absolute; inset: 0; z-index: 5;
+  background: var(--surface);
+  overflow: auto; overscroll-behavior: contain;
+  padding-bottom: 22px;
+}
+.table-view[hidden] { display: none; }
+
+/* A table used as the figure itself, rather than as an alternate view. */
+.scroller { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; }
+
+/* --------------------------------------------------------------------------
+   notes panel
+   -------------------------------------------------------------------------- */
+.card { overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; gap: 10px; }
+.card h2 { font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); flex: none; }
+.card p { margin: 0; font-size: 11.5px; color: var(--ink-2); line-height: 1.5; }
+.card .byline { color: var(--muted); font-size: 11px; margin-top: auto; padding-top: 8px; }
+
+.recs { display: flex; flex-direction: column; gap: 12px; }
+.rec { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; }
+.rec .i { font-family: var(--mono); font-size: 11px; color: var(--accent); font-weight: 600; padding-top: 1px; }
+.rec h3 { font-size: 12px; margin: 0 0 3px; color: var(--ink); }
+.rec p { margin: 0; font-size: 11.5px; color: var(--ink-2); line-height: 1.45; }
+.rec .ev { font-size: 10px; color: var(--muted); margin-top: 4px; font-family: var(--mono); line-height: 1.4; }
+
+.lims { list-style: none; padding: 0; margin: 0; }
+.lims li { padding: 7px 0 7px 14px; border-bottom: 1px solid var(--grid); font-size: 11.5px; color: var(--ink-2); position: relative; line-height: 1.45; }
+.lims li:last-child { border-bottom: 0; }
+.lims li:before { content: ""; position: absolute; left: 0; top: 14px; width: 8px; height: 1px; background: var(--axis); }
+.lims li b { color: var(--ink); font-weight: 600; }
+
+/* --------------------------------------------------------------------------
+   motion
+
+   The animation hooks are kept as no-ops. In a tabbed view a panel is
+   display:none until selected, so entry animations either never fire or fire
+   on a hidden element and leave the marks invisible. Charts render on load.
+   -------------------------------------------------------------------------- */
+.reveal, .fade { opacity: 1; }
+.draw { stroke-dasharray: none; stroke-dashoffset: 0; }
+.grow, .growx { transform: none; }
+
+/* --------------------------------------------------------------------------
+   fallbacks
+
+   Below a landscape viewport the single-view constraint cannot hold. Rather
+   than crush the figures, the panel becomes a scrolling column.
+   -------------------------------------------------------------------------- */
+@media (max-width: 1100px), (max-height: 560px) {
+  html, body { overflow: auto; }
+  .app { height: auto; }
+  .topbar { position: sticky; top: 0; z-index: 50; overflow-x: auto; }
+  .stage { position: static; }
+  .panel { position: static; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; }
+  .panel.on { display: grid; }
+  .fig { height: 420px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #p-notes .card { height: auto; max-height: none; }
+}
+
+/* --------------------------------------------------------------------------
+   additions for this piece
+
+   The dengue companion carried four headline metrics and no prose figures.
+   This one carries five, and three of its cells are argument rather than a
+   chart, so they need type that reads as body copy inside a figure shell.
+   -------------------------------------------------------------------------- */
+
+/* five metrics rather than four */
+#p-overview .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+/* A figure whose body is prose. It scrolls within its own cell rather than
+   growing the page, on the same terms as the notes cards. */
+.prose { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.prose p { margin: 0 0 9px; font-size: 11.5px; color: var(--ink-2); line-height: 1.55; }
+.prose h4 {
+  margin: 12px 0 4px; font-size: 10px; font-weight: 600; letter-spacing: 0.05em;
+  text-transform: uppercase; color: var(--muted);
+}
+.prose h4:first-child { margin-top: 0; }
+.prose em { font-style: italic; color: var(--ink); }
+.prose b { color: var(--ink); font-weight: 600; }
+
+/* The one sentence a reader should leave the card with. */
+.prose .pull {
+  margin-top: 12px; padding: 9px 11px;
+  border-left: 2px solid var(--accent);
+  background: var(--surface-2); border-radius: 0 6px 6px 0;
+  color: var(--ink); font-size: 11.5px; line-height: 1.5;
+}
+
+/* the 2 x 2 */
+table.tab2 { margin: 2px 0 12px; }
+table.tab2 td, table.tab2 th { padding: 6px 12px 6px 0; }
+table.tab2 tbody tr:last-child td { border-top: 1px solid var(--axis); border-bottom: 0; color: var(--muted); }
+table.tab2 td.em { color: var(--ink); font-weight: 600; }
+
+/* Risk class carried by a label as well as a colour, so the ranking survives
+   a reader who cannot separate the ramp. */
+.pill {
+  display: inline-block; padding: 1px 7px; border-radius: 10px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.02em; text-transform: capitalize;
+}
+.pill-low    { background: color-mix(in srgb, var(--risk-low) 22%, transparent);    color: var(--risk-low); }
+.pill-medium { background: color-mix(in srgb, var(--risk-medium) 20%, transparent); color: var(--risk-medium); }
+.pill-high   { background: color-mix(in srgb, var(--risk-high) 24%, transparent);   color: var(--ink); }
+
+/* The instrument matrix is the one figure with an irreducible row count; it
+   gets a taller cell on short viewports rather than shrinking its rows. */
+@media (max-width: 1100px), (max-height: 560px) {
+  #fig-matrix > .fig { height: 520px; }
+  #p-overview .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prose { position: static; }
+  #fig-argument > .fig, #fig-coverage-note > .fig, #fig-decision > .fig { height: auto; min-height: 420px; }
+}

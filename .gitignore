@@ -1,0 +1,21 @@
+# Working area. Holds the de-identified analytic table derived from Ministry of
+# Health notification data. Never commit it.
+build/
+
+# Belt and braces: no source data of any kind, wherever it lands.
+*.xlsx
+*.xls
+*.csv
+*.parquet
+*.sav
+*.dta
+*.RData
+
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+.DS_Store
+.vscode/
+.idea/

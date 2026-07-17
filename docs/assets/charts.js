@@ -1,0 +1,276 @@
+/* ==========================================================================
+   Chart primitives. Shared, unchanged, with the companion dengue piece.
+
+   Hand-rolled SVG rather than a charting library, for three reasons: the marks
+   follow the spec exactly (thin marks, 2px surface gaps, rounded data ends),
+   every chart carries a hover layer and a table view, and the page ships no
+   runtime dependency.
+
+   Colours are read from CSS custom properties so light and dark are one source
+   of truth and the theme toggle repaints without a redraw.
+   ========================================================================== */
+
+const NS = "http://www.w3.org/2000/svg";
+
+export const css = (name) =>
+  getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+export const fmt = (v, d = 0) =>
+  v === null || v === undefined || Number.isNaN(v)
+    ? "n/a"
+    : v.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+export const el = (tag, attrs = {}, parent = null) => {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined) continue;
+    node.setAttribute(k, v);
+  }
+  if (parent) parent.appendChild(node);
+  return node;
+};
+
+export const html = (tag, attrs = {}, parent = null) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined) continue;
+    if (k === "text") node.textContent = v;
+    else if (k === "html") node.innerHTML = v;
+    else node.setAttribute(k, v);
+  }
+  if (parent) parent.appendChild(node);
+  return node;
+};
+
+/* --------------------------------------------------------------------------
+   scales
+   -------------------------------------------------------------------------- */
+export const linear = (d0, d1, r0, r1) => {
+  const span = d1 - d0 || 1;
+  const fn = (v) => r0 + ((v - d0) / span) * (r1 - r0);
+  fn.invert = (p) => d0 + ((p - r0) / (r1 - r0)) * span;
+  fn.domain = [d0, d1];
+  fn.range = [r0, r1];
+  return fn;
+};
+
+export const band = (values, r0, r1, pad = 0.2) => {
+  const n = values.length;
+  const step = (r1 - r0) / n;
+  const w = step * (1 - pad);
+  const fn = (v) => {
+    const i = values.indexOf(v);
+    return r0 + i * step + (step - w) / 2;
+  };
+  fn.bandwidth = w;
+  fn.step = step;
+  fn.centre = (v) => fn(v) + w / 2;
+  return fn;
+};
+
+/** Axis ticks that land on readable numbers rather than on the data extremes. */
+export const ticks = (lo, hi, count = 5) => {
+  const span = hi - lo;
+  if (span <= 0) return [lo];
+  const raw = span / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  const step = (norm >= 7.5 ? 10 : norm >= 3.5 ? 5 : norm >= 1.5 ? 2 : 1) * mag;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+};
+
+export const niceMax = (v) => {
+  if (v <= 0) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(v)));
+  return Math.ceil(v / (mag / 2)) * (mag / 2);
+};
+
+/* --------------------------------------------------------------------------
+   frame
+   -------------------------------------------------------------------------- */
+export function frame(container, { width = 760, height = 320, m = {} } = {}) {
+  const margin = { top: 14, right: 18, bottom: 34, left: 46, ...m };
+  const svg = el("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    preserveAspectRatio: "xMidYMid meet",
+    role: "img",
+  });
+  container.appendChild(svg);
+  const g = el("g", {}, svg);
+  return {
+    svg,
+    g,
+    width,
+    height,
+    margin,
+    iw: width - margin.left - margin.right,
+    ih: height - margin.top - margin.bottom,
+    x0: margin.left,
+    x1: width - margin.right,
+    y0: margin.top,
+    y1: height - margin.bottom,
+  };
+}
+
+/** Horizontal gridlines plus a y axis. Gridlines stay recessive by design. */
+export function axisY(f, scale, { count = 5, title = null, fmtFn = (v) => fmt(v) } = {}) {
+  const g = el("g", { class: "ax" }, f.g);
+  for (const t of ticks(scale.domain[0], scale.domain[1], count)) {
+    const y = scale(t);
+    if (y < f.y0 - 1 || y > f.y1 + 1) continue;
+    el("line", { x1: f.x0, x2: f.x1, y1: y, y2: y, class: t === 0 ? "base" : "" }, g);
+    el("text", { x: f.x0 - 8, y: y + 3.5, "text-anchor": "end" }, g).textContent = fmtFn(t);
+  }
+  if (title) {
+    const t = el("text", {
+      class: "ax-title",
+      transform: `translate(${f.x0 - 36},${(f.y0 + f.y1) / 2}) rotate(-90)`,
+      "text-anchor": "middle",
+    }, g);
+    t.textContent = title;
+  }
+  return g;
+}
+
+export function axisX(f, scale, values, { fmtFn = (v) => v, every = 1, title = null } = {}) {
+  const g = el("g", { class: "ax" }, f.g);
+  el("line", { x1: f.x0, x2: f.x1, y1: f.y1, y2: f.y1, class: "base" }, g);
+  values.forEach((v, i) => {
+    if (i % every !== 0) return;
+    const x = scale.centre ? scale.centre(v) : scale(v);
+    el("text", { x, y: f.y1 + 17, "text-anchor": "middle" }, g).textContent = fmtFn(v);
+  });
+  if (title) {
+    const t = el("text", { class: "ax-title", x: (f.x0 + f.x1) / 2, y: f.y1 + 32, "text-anchor": "middle" }, g);
+    t.textContent = title;
+  }
+  return g;
+}
+
+/* --------------------------------------------------------------------------
+   paths
+   -------------------------------------------------------------------------- */
+export const linePath = (pts) =>
+  pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(2)},${p[1].toFixed(2)}`).join("");
+
+export const areaPath = (top, bottom) =>
+  linePath(top) + "L" + bottom.slice().reverse().map((p) => `${p[0].toFixed(2)},${p[1].toFixed(2)}`).join("L") + "Z";
+
+/** Bar with rounded ends at the data end only, anchored to the baseline. */
+export function barPath(x, y, w, h, r = 4) {
+  if (h <= 0.5) return `M${x},${y} h${w} v0.5 h${-w} Z`;
+  const rr = Math.min(r, w / 2, h);
+  return `M${x},${y + h} L${x},${y + rr} Q${x},${y} ${x + rr},${y} L${x + w - rr},${y} Q${x + w},${y} ${x + w},${y + rr} L${x + w},${y + h} Z`;
+}
+
+export function animateDraw(path) {
+  try {
+    const len = path.getTotalLength();
+    path.style.setProperty("--len", len);
+    path.classList.add("draw");
+  } catch (e) {
+    /* getTotalLength throws when the node is not laid out yet; the path still
+       renders, it simply does not animate. */
+  }
+}
+
+/* --------------------------------------------------------------------------
+   tooltip
+   -------------------------------------------------------------------------- */
+export function tooltip(container) {
+  const node = html("div", { class: "tip" }, container);
+  return {
+    show(x, y, title, rows, foot) {
+      node.innerHTML =
+        `<div class="t">${title}</div>` +
+        rows
+          .map(
+            (r) =>
+              `<div class="r"><span class="lbl">${
+                r.color ? `<span class="sw" style="background:${r.color}"></span>` : ""
+              }${r.label}</span><span class="val">${r.value}</span></div>`
+          )
+          .join("") +
+        (foot ? `<div class="foot">${foot}</div>` : "");
+      node.style.left = `${x}px`;
+      node.style.top = `${y}px`;
+      node.classList.add("on");
+    },
+    hide() {
+      node.classList.remove("on");
+    },
+  };
+}
+
+/** Maps a pointer event to coordinates inside the SVG viewBox. */
+export function pointer(evt, svg) {
+  const r = svg.getBoundingClientRect();
+  const vb = svg.viewBox.baseVal;
+  return {
+    x: ((evt.clientX - r.left) / r.width) * vb.width,
+    y: ((evt.clientY - r.top) / r.height) * vb.height,
+    px: evt.clientX - r.left,
+    py: evt.clientY - r.top,
+  };
+}
+
+/* --------------------------------------------------------------------------
+   legend and table view
+   -------------------------------------------------------------------------- */
+export function legend(container, items) {
+  const box = html("div", { class: "legend" }, container);
+  for (const it of items) {
+    const item = html("div", { class: "item" }, box);
+    if (it.dash) {
+      html("span", { class: "swatch dash", style: `color:${it.color}` }, item);
+    } else {
+      html("span", { class: `swatch ${it.line ? "line" : ""}`, style: `background:${it.color}` }, item);
+    }
+    html("span", { text: it.label }, item);
+  }
+  return box;
+}
+
+/** Every chart ships a table view. Identity is never carried by colour alone. */
+export function tableView(container, columns, rows, label = "Table") {
+  // The toggle hangs off the figure card, not the plot: anchored to the plot it
+  // lands on whatever mark occupies the top right corner. The table itself
+  // still overlays the plot only, leaving the title and caption readable.
+  const btn = html("button", { class: "table-toggle", text: label }, container.closest(".fig") || container);
+  const wrap = html("div", { class: "table-view scroller", hidden: "" }, container);
+  const table = html("table", {}, wrap);
+  const thead = html("thead", {}, table);
+  const tr = html("tr", {}, thead);
+  for (const c of columns) html("th", { text: c.label, class: c.num ? "n" : "" }, tr);
+  const tbody = html("tbody", {}, table);
+  for (const row of rows) {
+    const r = html("tr", {}, tbody);
+    columns.forEach((c) => html("td", { text: row[c.key] ?? "", class: c.num ? "n" : "" }, r));
+  }
+  btn.addEventListener("click", () => {
+    const open = !wrap.hasAttribute("hidden");
+    if (open) {
+      wrap.setAttribute("hidden", "");
+      btn.textContent = label;
+    } else {
+      wrap.removeAttribute("hidden");
+      btn.textContent = "Close";
+    }
+  });
+  return wrap;
+}
+
+/* --------------------------------------------------------------------------
+   figure shell
+   -------------------------------------------------------------------------- */
+export function figure(parent, { title, sub, note }) {
+  const fig = html("figure", { class: "fig reveal" }, parent);
+  const head = html("div", { class: "fig-head" }, fig);
+  html("h3", { class: "fig-title", text: title }, head);
+  if (sub) html("p", { class: "fig-sub", text: sub }, head);
+  const body = html("div", { class: "fig-body" }, fig);
+  if (note) html("figcaption", { class: "fig-note", html: note }, fig);
+  return { fig, head, body };
+}
