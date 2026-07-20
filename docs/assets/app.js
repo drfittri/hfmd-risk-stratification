@@ -10,6 +10,7 @@
 import {
   css, fmt, el, html, linear, band, ticks, niceMax, frame, axisX, axisY,
   linePath, areaPath, barPath, tooltip, pointer, legend, tableView, figure,
+  remember,
 } from "./charts.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1593,7 +1594,15 @@ async function main() {
     "p-notes": [notes],
   };
 
-  const render = (id) => (PANELS[id] || []).forEach((fn) => fn(d));
+  // Two passes: the first settles the card heads, including any legend added
+  // after the frame is built, remember() records the plot boxes that result,
+  // and the second lays the charts out against them.
+  const render = (id) => {
+    const fns = PANELS[id] || [];
+    fns.forEach((fn) => fn(d));
+    remember();
+    fns.forEach((fn) => fn(d));
+  };
 
   const active = initTabs(render);
   initTheme(() => render(active()));
@@ -1603,6 +1612,11 @@ async function main() {
     clearTimeout(t);
     t = setTimeout(() => render(active()), 180);
   });
+
+  // Expanding a figure changes the cell it has to fill, so the panel is drawn
+  // again and the chart reflows into the new size rather than being scaled up.
+  // The placeholder holds the expanded state, so it survives the redraw.
+  addEventListener("fig:zoom", () => render(active()));
 }
 
 main();

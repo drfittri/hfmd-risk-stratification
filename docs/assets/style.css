@@ -53,7 +53,7 @@
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
   --radius: 8px;
-  --gap: 10px;
+  --gap: 6px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -164,7 +164,7 @@ a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness:
   transition: background 140ms var(--ease), color 140ms var(--ease);
 }
 .tabs button:hover { background: var(--surface-2); color: var(--ink); }
-.tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--ink); font-weight: 600; }
+.tabs button[aria-selected="true"] { background: var(--surface-2); color: var(--accent); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .controls { display: flex; gap: 8px; }
@@ -249,7 +249,7 @@ a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness:
   border: 1px solid var(--hairline); border-radius: var(--radius); overflow: hidden;
 }
 .tile { background: var(--surface); padding: 10px 14px; }
-.tile .k { font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.tile .k { font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); }
 .tile .v { font-family: var(--mono); font-size: 24px; font-weight: 500; color: var(--ink); letter-spacing: -0.02em; line-height: 1.25; }
 .tile .v .unit { font-size: 13px; color: var(--muted); margin-left: 2px; letter-spacing: 0; }
 .tile .d { font-size: 11px; color: var(--ink-2); line-height: 1.4; }
@@ -272,8 +272,8 @@ a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness:
   position: relative;
 }
 
-.fig-head { flex: none; padding-right: 74px; }
-.fig-title { font-size: 13px; font-weight: 600; color: var(--ink); margin: 0; line-height: 1.25; letter-spacing: -0.01em; }
+.fig-head { flex: none; padding-right: 120px; }
+.fig-title { font-size: 13px; font-weight: 600; color: var(--accent); margin: 0; line-height: 1.25; letter-spacing: -0.01em; }
 .fig-sub { font-size: 11px; color: var(--ink-2); margin: 3px 0 0; line-height: 1.35; }
 .fig-note { flex: none; font-size: 10.5px; color: var(--muted); margin: 6px 0 0; padding-top: 5px; border-top: 1px solid var(--hairline); line-height: 1.4; }
 
@@ -335,12 +335,49 @@ tbody tr.em td { color: var(--ink); font-weight: 600; }
 /* Anchored to the card, not the plot: at the foot of the body it lands on the
    x-axis labels of every time series. */
 .table-toggle {
-  position: absolute; right: 10px; top: 8px; z-index: 6;
+  position: absolute; right: 64px; top: 8px; z-index: 6;
   font-size: 10px; color: var(--muted);
   background: var(--surface); border: 1px solid var(--hairline);
   cursor: pointer; padding: 2px 6px; border-radius: 5px; font-family: var(--sans);
 }
 .table-toggle:hover { color: var(--ink); border-color: var(--axis); }
+
+/* --------------------------------------------------------------------------
+   expand
+
+   A figure lifts out of its cell to fill the stage below the top bar. It is
+   position:fixed rather than a modal so the nav bar stays reachable, and the
+   move is animated with a FLIP transform in charts.js: the card is measured in
+   both places and the delta is played back, so the growth reads as one motion.
+
+   The state sits on the placeholder, not on the figure. Panels redraw on a
+   size change, which replaces the .fig element; the placeholder survives, so
+   the expanded chart reflows into the larger cell instead of being scaled.
+   -------------------------------------------------------------------------- */
+.fig-expand {
+  position: absolute; right: 10px; top: 8px; z-index: 6;
+  font-size: 10px; color: var(--muted);
+  background: var(--surface); border: 1px solid var(--hairline);
+  cursor: pointer; padding: 2px 6px; border-radius: 5px; font-family: var(--sans);
+  display: flex; align-items: center; gap: 4px;
+}
+.fig-expand:hover { color: var(--accent); border-color: var(--accent); }
+.fig-expand:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.zoomed {
+  position: fixed; top: 50px; left: 0; right: 0; bottom: 0;
+  z-index: 60;
+}
+.zoomed > .fig {
+  border-radius: 0; border-width: 1px 0 0;
+  padding: 14px 18px;
+  height: auto;
+}
+.zoomed .fig-title { font-size: 16px; }
+.zoomed .fig-sub, .zoomed .fig-note { font-size: 12px; }
+.zoomed .fig-expand, .zoomed .table-toggle { top: 14px; }
+.zoomed .fig-expand { right: 18px; }
+.zoomed .table-toggle { right: 76px; }
 
 .table-view {
   position: absolute; inset: 0; z-index: 5;
@@ -357,7 +394,7 @@ tbody tr.em td { color: var(--ink); font-weight: 600; }
    notes panel
    -------------------------------------------------------------------------- */
 .card { overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; gap: 10px; }
-.card h2 { font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); flex: none; }
+.card h2 { font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); flex: none; }
 .card p { margin: 0; font-size: 11.5px; color: var(--ink-2); line-height: 1.5; }
 .card .byline { color: var(--muted); font-size: 11px; margin-top: auto; padding-top: 8px; }
 
@@ -401,6 +438,10 @@ tbody tr.em td { color: var(--ink); font-weight: 600; }
   .fig { height: 420px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #p-notes .card { height: auto; max-height: none; }
+  /* In the scrolling fallback a figure is already full width, so expanding it
+     stays in flow rather than covering the column. */
+  .zoomed { position: static; }
+  .zoomed > .fig { padding: 10px 12px; border-width: 1px; border-radius: var(--radius); height: 420px; }
 }
 
 /* --------------------------------------------------------------------------

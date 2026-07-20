@@ -92,6 +92,31 @@ export const niceMax = (v) => {
    -------------------------------------------------------------------------- */
 export function frame(container, { width = 760, height = 320, m = {} } = {}) {
   const margin = { top: 14, right: 18, bottom: 34, left: 46, ...m };
+
+  // The viewBox is the cell, one unit to the pixel.
+  //
+  // Fixed dimensions letterbox: a 2:1 viewBox in a 1:1 cell wastes half the
+  // card under preserveAspectRatio="meet", and since the surface and the plane
+  // sit a percent apart in luminance, that letterbox reads as dead space
+  // between the cards. Measuring removes it. Mapping one to one also fixes the
+  // type: a nominal viewBox stretched into a larger card scales the labels with
+  // it, so an expanded figure would print its axis in headline sizes.
+  //
+  // A legend is added to the head after the frame is built, which shortens the
+  // plot box a moment later, so a live measurement taken here reads a box that
+  // is about to shrink. A recorded size from the end of the last pass is the
+  // settled one and is preferred; the live box is the fallback on first draw,
+  // and the caller's values the fallback for a cell with no layout at all.
+  const host = container.closest(".fig")?.parentElement;
+  const rect = container.getBoundingClientRect();
+  if (host && host.dataset.plotW) {
+    width = +host.dataset.plotW;
+    height = +host.dataset.plotH;
+  } else if (rect.width > 8 && rect.height > 8) {
+    width = Math.round(rect.width);
+    height = Math.round(rect.height);
+  }
+
   const svg = el("svg", {
     viewBox: `0 0 ${width} ${height}`,
     preserveAspectRatio: "xMidYMid meet",
@@ -262,15 +287,118 @@ export function tableView(container, columns, rows, label = "Table") {
   return wrap;
 }
 
+/**
+ * Record the settled size of every plot box, legends and captions included.
+ *
+ * Run between two drawing passes: the first pass builds the heads and so
+ * settles the heights, this records them, and the second draws against them.
+ * Recording on the placeholder rather than on the plot box keeps the figure
+ * measurable across a redraw, which replaces the card but not its cell.
+ */
+export function remember(root = document) {
+  for (const body of root.querySelectorAll(".fig-body")) {
+    const host = body.closest(".fig")?.parentElement;
+    if (!host) continue;
+    const r = body.getBoundingClientRect();
+    if (r.width > 8 && r.height > 8) {
+      host.dataset.plotW = Math.round(r.width);
+      host.dataset.plotH = Math.round(r.height);
+    }
+  }
+}
+
 /* --------------------------------------------------------------------------
    figure shell
    -------------------------------------------------------------------------- */
 export function figure(parent, { title, sub, note }) {
+  // A figure owns its placeholder outright, so a redraw replaces the card
+  // rather than appending a second one beside it.
+  parent.innerHTML = "";
   const fig = html("figure", { class: "fig reveal" }, parent);
   const head = html("div", { class: "fig-head" }, fig);
   html("h3", { class: "fig-title", text: title }, head);
   if (sub) html("p", { class: "fig-sub", text: sub }, head);
   const body = html("div", { class: "fig-body" }, fig);
   if (note) html("figcaption", { class: "fig-note", html: note }, fig);
+  expandable(fig);
   return { fig, head, body };
 }
+
+/* --------------------------------------------------------------------------
+   expand
+
+   One figure at a time may fill the stage below the top bar.
+
+   The zoom state is held on the placeholder the figure was rendered into, not
+   on the figure itself. A page that redraws on resize replaces the .fig
+   element, and a class on the figure would be lost with it; the placeholder
+   survives, so the expanded view survives a redraw and the redrawn chart
+   measures the full-width cell and reflows into it. Where nothing redraws, the
+   viewBox simply scales and the same chart is shown larger.
+   -------------------------------------------------------------------------- */
+const EXPAND = "⤢";
+const COLLAPSE = "⤡";
+
+function expandable(fig) {
+  const host = fig.parentElement;
+  const btn = html("button", { class: "fig-expand", type: "button" }, fig);
+  html("span", { "aria-hidden": "true" }, btn);
+  html("span", {}, btn);
+  // The button is rebuilt with the figure, so it reads its label off the
+  // placeholder rather than assuming it starts collapsed.
+  label(btn, host && host.classList.contains("zoomed"));
+  btn.addEventListener("click", () => toggle(host));
+  return btn;
+}
+
+function label(btn, open) {
+  btn.setAttribute("aria-expanded", String(!!open));
+  btn.setAttribute("aria-label", open ? "Back to all figures" : "Expand figure");
+  btn.firstChild.textContent = open ? COLLAPSE : EXPAND;
+  btn.lastChild.textContent = open ? "Back" : "Expand";
+}
+
+function toggle(host) {
+  if (!host) return;
+  const open = host.classList.contains("zoomed");
+
+  // FLIP: measure the card in its cell, move it, measure again, then play the
+  // difference back as a transform. Animating the layout itself would jump.
+  const first = host.getBoundingClientRect();
+  if (open) {
+    host.classList.remove("zoomed");
+    document.body.classList.remove("has-zoom");
+  } else {
+    for (const other of document.querySelectorAll(".zoomed")) other.classList.remove("zoomed");
+    document.body.classList.add("has-zoom");
+    host.classList.add("zoomed");
+  }
+  const last = host.getBoundingClientRect();
+
+  const btn = host.querySelector(".fig-expand");
+  if (btn) label(btn, !open);
+
+  // Anything that redraws on a size change listens for this and re-renders the
+  // figure into its new cell.
+  host.dispatchEvent(new CustomEvent("fig:zoom", { bubbles: true, detail: { open: !open } }));
+
+  if (!first.width || !last.width || typeof host.animate !== "function") return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  host.animate(
+    [
+      {
+        transformOrigin: "top left",
+        transform: `translate(${first.left - last.left}px, ${first.top - last.top}px)`
+          + ` scale(${first.width / last.width}, ${first.height / last.height})`,
+      },
+      { transformOrigin: "top left", transform: "none" },
+    ],
+    { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+  );
+}
+
+// Escape leaves the expanded view, matching the back button.
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape") toggle(document.querySelector(".zoomed"));
+});
