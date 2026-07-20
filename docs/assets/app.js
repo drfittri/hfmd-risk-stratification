@@ -9,9 +9,20 @@
 
 import {
   css, fmt, el, html, linear, band, ticks, niceMax, frame, axisX, axisY,
-  linePath, areaPath, barPath, tooltip, pointer, legend, tableView, figure,
+  linePath, areaPath, barPath, tooltip, pointer, legend, tableView, figure as figureShell,
   remember,
 } from "./charts.js";
+
+/**
+ * Every figure carries its insight, looked up by the id of the placeholder it
+ * renders into.
+ *
+ * Passing the argument at each call site would put the prose in the middle of
+ * the drawing code, where it is neither readable as a set nor checkable for
+ * consistency. Keyed off the host id, the insights sit together in one block
+ * at the foot of this file and can be read end to end.
+ */
+const figure = (host, opts) => figureShell(host, { ...opts, insight: INSIGHTS[host.id] });
 
 const $ = (id) => document.getElementById(id);
 const pct = (v, d = 1) => (v === null || v === undefined ? "n/a" : `${fmt(v, d)}%`);
@@ -1397,6 +1408,427 @@ function figCapacity(d) {
 
 }
 
+/* ==========================================================================
+   insights
+
+   One entry per figure, keyed by the id of its placeholder. Each states what
+   the figure shows, how the estimate was obtained and what it should change,
+   in that order, and closes on the numbers that carry the claim.
+
+   These are read while the figure is on screen, so they are written as points
+   rather than paragraphs: the reader moves between the chart and the text and
+   should be able to leave and re-enter the argument at any point. Each point
+   is still a complete sentence; the compression is in the number of claims
+   made, not in the grammar used to make them.
+
+   Built as a function of the payload rather than a literal, because unlike the
+   companion dengue piece this file receives its data through main() rather
+   than at module scope.
+   ========================================================================== */
+let INSIGHTS = {};
+
+function buildInsights(d) {
+  const c = d.coverage, v = d.validation, t = d.thresholds, i = d.instrument, b = d.burden;
+  const wkAlertPct = (100 * t.weeks_crossing_alert) / t.weeks_observed;
+  // The epicurve figure derives the peak the same way; taken from the series
+  // rather than restated, so the two cannot drift apart.
+  const peakWeek = t.series_2022.reduce((a, w) => (w.observed > a.observed ? w : a)).week;
+
+  return {
+    "fig-argument": {
+      head: "The instrument is a usable checklist that has not been shown to predict anything",
+      shows: [
+        "Each claim in the summary is carried by a figure in the tabs that follow, so the argument can be checked rather than accepted.",
+        "The instrument's problem is not its content but the evidence offered for it: coverage, ordering and threshold construction each fail independently.",
+      ],
+      derived: [
+        `Every figure is rebuilt from the record-level extract of ${fmt(d.meta.n_notifications)} notifications and the ${i.n_premises} scored premises, not from the summary workbook.`,
+        `Recomputing the stated scores from the domain values reproduced them exactly (${i.stated_vs_recomputed_mismatches} mismatches), so the arithmetic in the original instrument is sound.`,
+      ],
+      practice: [
+        "Retain the instrument as a structured walkthrough, which is what the evidence supports.",
+        "Withdraw the claim that it identifies premises at risk before they cluster, which the evidence does not support.",
+      ],
+      ev: `${fmt(d.meta.n_notifications)} notifications · ${i.n_premises} premises scored of ${c.n_frame} in frame · ${i.stated_vs_recomputed_mismatches} score mismatches`,
+    },
+
+    "fig-years": {
+      head: "2022 was a genuine outbreak year, roughly ten times the recent baseline",
+      shows: [
+        `Registered cases reached ${fmt(b.observed_registered)} against a 2016–2021 baseline mean of ${fmt(b.baseline_mean_registered, 1)}, a ratio of ${fmt(b.observed_vs_baseline_ratio, 1)}.`,
+        `The rise is present in both notifications and registrations, so it is not an artefact of the registration step.`,
+      ],
+      derived: [
+        `Counts are by year of notification; 2022 runs only to week ${d.meta.observed_week_max} and is therefore partial, which understates rather than inflates the ratio.`,
+        "Registration is the district's case definition: a notification becomes a case when it is registered.",
+      ],
+      practice: [
+        "The scale of 2022 is not in dispute and does not depend on any of the instrument or threshold criticisms that follow.",
+        "It is the reason the district's detection and targeting tools are worth auditing at all.",
+      ],
+      ev: `${fmt(b.observed_registered)} registered in 2022 vs baseline mean ${fmt(b.baseline_mean_registered, 1)} · ratio ${fmt(b.observed_vs_baseline_ratio, 1)}× · 2022 partial to week ${d.meta.observed_week_max}`,
+    },
+
+    "fig-matrix": {
+      head: "In practice the instrument is a two-level classifier, not a three-level one",
+      shows: [
+        `Observed totals span ${i.score_range_observed[0]}–${i.score_range_observed[1]} against a possible ${i.score_range_possible[0]}–${i.score_range_possible[1]}; no premise scored low.`,
+        `Only ${i.class_counts.high} premises reach the high band, and they are the two that had already been investigated as clusters.`,
+      ],
+      derived: [
+        "Severity is shown by domain for each premise, ordered by total, so a high total can be traced to the domains that produced it.",
+        "Premises marked as clusters were investigated in April 2022, before the instrument was authored, an ordering examined directly under Validation.",
+      ],
+      practice: [
+        "Report the classification as high against not-high, which is what the data support, rather than as a three-level scale that has never placed a premise in its lowest band.",
+        "If a low band is wanted, the domain thresholds need rescaling against a larger and less selected set of premises.",
+      ],
+      ev: `Totals ${i.score_range_observed[0]}–${i.score_range_observed[1]} of possible ${i.score_range_possible[0]}–${i.score_range_possible[1]} · ${i.class_counts.high} high, ${i.class_counts.medium} medium, 0 low`,
+    },
+
+    "fig-items": {
+      head: "Internal consistency is adequate, but it is estimated on thirteen premises",
+      shows: [
+        `Cronbach's alpha is ${fmt(i.alpha.alpha, 2)} across ${i.alpha.k} domains, which would ordinarily be considered acceptable.`,
+        `The 95% interval runs ${fmt(i.alpha.lo, 2)}–${fmt(i.alpha.hi, 2)}, so the data are also consistent with poor consistency.`,
+      ],
+      derived: [
+        `Corrected item-total correlations exclude each domain from its own total, computed on n = ${i.alpha.n}.`,
+        "Enrolment size carries the ranking and ventilation contributes least, which suggests the total is substantially a proxy for premise size.",
+      ],
+      practice: [
+        "Quote the interval rather than the point estimate; alpha on thirteen observations is not a stable quantity.",
+        "If the total is largely tracking enrolment, consider whether the other five domains are earning their place in the walkthrough.",
+      ],
+      ev: `Alpha ${fmt(i.alpha.alpha, 2)} (95% CI ${fmt(i.alpha.lo, 2)}–${fmt(i.alpha.hi, 2)}) · ${i.alpha.k} domains · n = ${i.alpha.n}`,
+    },
+
+    "fig-scores": {
+      head: "A single domain step decides which side of the classification a premise falls",
+      shows: [
+        `The low band is empty and the high band holds ${i.class_counts.high} premises, both at ${i.score_range_observed[1]}.`,
+        "A premise scoring 12 and one scoring 13 are separated by a single domain step yet fall into different classes.",
+      ],
+      derived: [
+        "The distribution of totals is plotted against the classification breakpoints as defined in the instrument.",
+        "The breakpoints were set a priori rather than derived from this distribution, which is why they do not fall at a natural gap in it.",
+      ],
+      practice: [
+        "Treat premises near the boundary as a single group for operational purposes; the instrument cannot reliably separate them.",
+        "Any reassessment that moves one domain by one level will move a premise across the classification, so record domain scores and not only the class.",
+      ],
+      ev: `Breakpoints: low ≤${i.breaks.low[1]}, medium ${i.breaks.medium[0]}–${i.breaks.medium[1]}, high ≥${i.breaks.high[0]} · observed ${i.score_range_observed[0]}–${i.score_range_observed[1]}`,
+    },
+
+    "fig-frame": {
+      head: "Coverage is the binding constraint: the instrument reaches one premise in eight",
+      shows: [
+        `The district enumerated ${fmt(c.total_enumerated)} premises and scored ${fmt(c.total_scored)}; within the childcare frame, ${c.n_scored} of ${c.n_frame} are scored.`,
+        `That is ${pct(c.pct_scored)} of the frame, leaving ${c.n_unscored} premises that carry no score at all.`,
+      ],
+      derived: [
+        "Enumerated counts are taken from the district risk profile and matched against the premises actually scored.",
+        "An unscored premise is not a low-risk premise; it is a premise about which the instrument says nothing.",
+      ],
+      practice: [
+        `Scoring the remaining ${c.n_unscored} premises is the single action that changes what the instrument can decide, and it uses a walkthrough already carried out ${c.n_scored} times.`,
+        "Refinements to the scoring rule should wait until the frame is complete, because they cannot improve a tool that is silent on seven premises in eight.",
+      ],
+      ev: `${c.n_scored} of ${c.n_frame} childcare premises scored (${pct(c.pct_scored)}) · ${c.n_unscored} unscored · ${fmt(c.total_enumerated)} enumerated overall`,
+    },
+
+    "fig-projection": {
+      head: "How many high-risk premises are hidden in the unscored remainder is genuinely unknown",
+      shows: [
+        `Projecting from all ${c.n_scored} scored premises gives ${fmt(c.projected_high_risk_unscored_all.point, 0)} high-risk premises among the unscored (95% CI ${fmt(c.projected_high_risk_unscored_all.lo, 0)}–${fmt(c.projected_high_risk_unscored_all.hi, 0)}).`,
+        `Excluding the two cluster premises gives ${fmt(c.projected_high_risk_unscored_excl_clusters.point, 0)}, with an upper bound of ${fmt(c.projected_high_risk_unscored_excl_clusters.hi, 0)}.`,
+      ],
+      derived: [
+        `The scored premises are not a random sample of the ${c.n_frame}: two were selected by having had an outbreak, which inflates the observed high-risk prevalence of ${pct(100 * c.high_risk_prevalence_all.p)}.`,
+        "The two projections differ only in whether those two premises are used to estimate prevalence, which is why they bracket rather than agree.",
+      ],
+      practice: [
+        "Do not plan capacity from either projection; the honest statement is that the number is between roughly zero and thirty-six.",
+        "The width of that range is itself the argument for completing the frame rather than modelling around it.",
+      ],
+      ev: `Projected high-risk unscored: ${fmt(c.projected_high_risk_unscored_all.point, 0)} (CI ${fmt(c.projected_high_risk_unscored_all.lo, 0)}–${fmt(c.projected_high_risk_unscored_all.hi, 0)}) including clusters; ${fmt(c.projected_high_risk_unscored_excl_clusters.point, 0)} (0–${fmt(c.projected_high_risk_unscored_excl_clusters.hi, 0)}) excluding them`,
+    },
+
+    "fig-coverage-note": {
+      head: "The gap between what the instrument measures and what it is asked to decide",
+      shows: [
+        "The instrument is asked which premises to visit; it can only answer for premises already scored.",
+        `With ${pct(c.pct_scored)} of the frame scored, that question is largely unanswerable as things stand.`,
+      ],
+      derived: [
+        "This is a coverage argument rather than a statistical one: no analysis of the scored premises can speak to the unscored ones.",
+        "It holds regardless of how well the instrument performs on the premises it has reached.",
+      ],
+      practice: [
+        "Present coverage first when the instrument is reported, because every other property is conditional on it.",
+        "Resist requests to improve the score's discrimination before the frame is finished; that effort cannot reach the decision being made.",
+      ],
+      ev: `${pct(c.pct_scored)} of the childcare frame scored · ${c.n_unscored} premises carry no score`,
+    },
+
+    "fig-epicurve": {
+      head: "Both clusters were found by notification, not by the threshold",
+      shows: [
+        `The two cluster declarations sit on the rising limb, ${peakWeek - Math.max(...t.cluster_declaration_weeks.map((k) => k.week))} weeks before the district peak at week ${peakWeek}.`,
+        `The alert line had already been crossed at week ${t.first_alert_week} and was crossed in ${t.weeks_crossing_alert} of ${t.weeks_observed} weeks, so it carried no information about when to act.`,
+      ],
+      derived: [
+        "Registered cases are plotted by epidemiological week of registration against the district's own moving alert line.",
+        "A threshold crossed in half of all observed weeks cannot distinguish an outbreak week from a baseline week, whatever its arithmetic.",
+      ],
+      practice: [
+        "Credit premise notification, not the threshold, with the detection of both 2022 clusters, and resource that pathway accordingly.",
+        "Repair the threshold before it is relied on for timing decisions; at present it fires too often to inform any.",
+      ],
+      ev: `Alert first crossed week ${t.first_alert_week} · crossed in ${t.weeks_crossing_alert} of ${t.weeks_observed} weeks (${pct(wkAlertPct, 0)}) · both clusters detected by notification`,
+    },
+
+    "fig-age": {
+      head: "The burden is overwhelmingly in children under school age",
+      shows: [
+        `Median age is ${fmt(b.age.median, 0)} years (IQR ${fmt(b.age.q1, 0)}–${fmt(b.age.q3, 0)}), and ${pct(b.age.pct_under_7)} of cases are under seven.`,
+        "Half of all cases are aged two or under.",
+      ],
+      derived: [
+        `Age at notification across ${fmt(b.age.n)} notifications, 2016–2022.`,
+        "The distribution is right-skewed with a long tail to adulthood, so the median rather than the mean describes the typical case.",
+      ],
+      practice: [
+        "The childcare frame is the right frame: this age distribution is what justifies targeting nurseries and preschools rather than schools generally.",
+        "Case definitions and parent-facing messaging should be written for the under-sevens, who account for nine cases in ten.",
+      ],
+      ev: `Median ${fmt(b.age.median, 0)} y (IQR ${fmt(b.age.q1, 0)}–${fmt(b.age.q3, 0)}) · ${pct(b.age.pct_under_7)} under 7 · n = ${fmt(b.age.n)}`,
+    },
+
+    "fig-detection": {
+      head: "In an outbreak year most cases were still found by waiting",
+      shows: [
+        "Active case detection, meaning the health office going to a premise and finding cases, accounts for a minority of 2022 notifications.",
+        "The remainder arrived passively, through a clinician notifying in the ordinary way.",
+      ],
+      derived: [
+        "Mode of detection is taken as recorded on the notification for 2022 only, so it describes the outbreak year rather than the whole series.",
+        "The split is a description of how cases were found, not a measure of how well either pathway performs.",
+      ],
+      practice: [
+        "If active detection is intended to be the district's outbreak response, its share in the one recent outbreak year is the measure of whether that intent was realised.",
+        "Report the active share routinely; it is a direct indicator of response effort and is already captured on the form.",
+      ],
+      ev: `Detection mode for 2022 notifications · active vs passive as recorded`,
+    },
+
+    "fig-mukim": {
+      head: "Burden concentrates in one mukim, but this is a count and not a rate",
+      shows: [
+        "Batu Mengkebang carries the largest share of notifications, and both cluster premises lie in Batu Mengkebang and Olak Jeram.",
+        "Batu Mengkebang is also the district's largest mukim and holds the administrative centre, so a larger count is expected.",
+      ],
+      derived: [
+        "Notifications by mukim, 2016–2022, with cells below five suppressed.",
+        "No mukim-level population denominator is held, so the count cannot be converted into a risk.",
+      ],
+      practice: [
+        "Use this to allocate effort in proportion to caseload, which is a legitimate operational use of a count.",
+        "Do not describe any mukim as higher-risk on this figure; that claim requires a denominator the district does not hold.",
+      ],
+      ev: `Notifications by mukim 2016–2022 · cells <5 suppressed · no population denominator held`,
+    },
+
+    "fig-channel": {
+      head: "An alert that fires every other week trains staff to ignore it",
+      shows: [
+        `The alert line was crossed in ${t.weeks_crossing_alert} of ${t.weeks_observed} observed weeks, or ${pct(wkAlertPct, 0)}.`,
+        `It is set at mean + 1 SD on a baseline mean of ${fmt(t.static_as_built.mean, 2)} cases per week, which is low enough that ordinary weeks clear it.`,
+      ],
+      derived: [
+        `The lines are rebuilt from the record-level extract using the district's own construction: a ±2 week window pooled across the ${t.baseline_years_as_built.length} baseline years ${t.baseline_years_as_built.join(", ")}.`,
+        "Rebuilding rather than copying the workbook is what makes the two defects on the following figures visible.",
+      ],
+      practice: [
+        "Raise the alert to a level that fires rarely enough to prompt action, and specify what that action is.",
+        "A threshold that fires half the time trains staff to ignore it, which is worse operationally than having no threshold.",
+      ],
+      ev: `Alert crossed ${t.weeks_crossing_alert}/${t.weeks_observed} weeks (${pct(wkAlertPct, 0)}) · baseline mean ${fmt(t.static_as_built.mean, 2)}/week · alert at μ + 1σ`,
+    },
+
+    "fig-formula": {
+      head: "A one-line arithmetic fix that depends on nothing else here",
+      shows: [
+        `The two definitions diverge by exactly the baseline mean in every week, because 2(μ + σ) − (μ + 2σ) = μ.`,
+        `This was verified numerically across all 52 weeks rather than argued from the algebra alone.`,
+      ],
+      derived: [
+        "The district's moving-window sheet sets the epidemic line to twice the alert line; the intended endemic-channel quantity is the mean plus two standard deviations.",
+        "The error is systematic rather than occasional, so it cannot be caught by inspecting any single week.",
+      ],
+      practice: [
+        "Correct the formula in the workbook. The fix costs nothing and does not depend on any other recommendation here.",
+        `Because the line sits one baseline mean too high every week, the epidemic threshold has been more conservative than intended throughout, crossing in ${t.weeks_crossing_epidemic_as_built} weeks against ${t.weeks_crossing_epidemic_correct} for the correct formula.`,
+      ],
+      ev: `Gap equals baseline mean in all 52 weeks · as-built crossings ${t.weeks_crossing_epidemic_as_built}, correct-formula crossings ${t.weeks_crossing_epidemic_correct}`,
+    },
+
+    "fig-sensitivity": {
+      head: "The baseline silently excludes a year, and that halves the alert line",
+      shows: [
+        `Excluding ${t.excluded_year} removes ${pct(t.excluded_year_share.pct_of_baseline_period, 0)} of the baseline period's cases.`,
+        `The alert line falls from ${fmt(t.static_including_2018.alert, 2)} to ${fmt(t.static_as_built.alert, 2)} cases per week as a result.`,
+      ],
+      derived: [
+        `The workbook describes a five-year baseline of ${t.baseline_years_as_built.join(", ")}; the omission of ${t.excluded_year} is not recorded anywhere in it.`,
+        `${t.excluded_year} contributed ${fmt(t.excluded_year_share.cases)} cases, so its removal is not a marginal adjustment.`,
+      ],
+      practice: [
+        "Declare the exclusion and the reason for it in the workbook, whatever is decided about reinstating the year.",
+        "An undocumented exclusion of this size means the threshold cannot be reproduced by anyone else, which is a governance failure independent of whether the exclusion was justified.",
+      ],
+      ev: `${t.excluded_year} excluded · ${pct(t.excluded_year_share.pct_of_baseline_period, 0)} of baseline cases · alert ${fmt(t.static_including_2018.alert, 2)} → ${fmt(t.static_as_built.alert, 2)}`,
+    },
+
+    "fig-dispersion": {
+      head: "Changing the distributional family fixes the alert rate at its cause",
+      shows: [
+        `Variance is ${fmt(t.dispersion.var, 2)} against a mean of ${fmt(t.dispersion.mean, 2)}, a ratio of ${fmt(t.dispersion.ratio, 2)}.`,
+        `A negative binomial 95th percentile puts the threshold at ${fmt(t.negbin.threshold, 0)} cases per week.`,
+      ],
+      derived: [
+        `The dispersion test is significant on ${t.dispersion.n} baseline weeks (χ² = ${fmt(t.dispersion.chi2, 0)}, df = ${t.dispersion.df}), so Poisson and Gaussian rules are both rejected.`,
+        `The negative binomial was fitted to the same baseline weeks and converged at alpha ${fmt(t.negbin.alpha, 2)}.`,
+      ],
+      practice: [
+        "Replace the Gaussian rule with the negative binomial 95th percentile, which fits the count distribution actually observed.",
+        `This is the change that stops the alert firing in ${pct(wkAlertPct, 0)} of weeks, and it addresses the cause rather than re-tuning the symptom.`,
+      ],
+      ev: `Variance ${fmt(t.dispersion.var, 2)} vs mean ${fmt(t.dispersion.mean, 2)} · ratio ${fmt(t.dispersion.ratio, 2)}× · NB 95th percentile ${fmt(t.negbin.threshold, 0)}/week`,
+    },
+
+    "fig-ordering": {
+      head: "No further analysis of these thirteen premises can repair the design",
+      shows: [
+        `Both cluster premises were investigated, walked through and written up before any premise was scored; the instrument is dated ${v.instrument_authored}.`,
+        "The two premises it ranks highest are the two it was written in response to.",
+      ],
+      derived: [
+        "The ordering is established from the dates of the cluster investigations against the authoring date of the risk profile, not inferred from the scores.",
+        "Whoever scored those premises had already seen their floor area, ventilation and gatekeeping in the course of an outbreak investigation, so the outcome is incorporated into the exposure.",
+      ],
+      practice: [
+        "Record the authoring date and the ordering in the instrument's own documentation. An auditor who checks the file metadata will find them regardless.",
+        "This is why the association on the next figure, however small its p-value, is not evidence of predictive validity: the point applies to the design, and no amount of additional analysis of these thirteen premises can repair it.",
+      ],
+      ev: `Instrument authored ${v.instrument_authored} · both clusters investigated before any premise was scored`,
+    },
+
+    "fig-twobytwo": {
+      head: "The p-value is correct arithmetic on a table that cannot support the inference",
+      shows: [
+        `Both high-risk premises clustered and none of the other ${v.n_not_high} did, giving Fisher exact p = ${fmt(v.fisher.p, 4)}.`,
+        `The exact permutation test answers the narrower question and returns 1 arrangement in ${v.permutation.n_arrangements}.`,
+      ],
+      derived: [
+        `The odds ratio is not finite because one cell is zero, so only the exact tests are reportable on n = ${v.fisher.n}.`,
+        "Both tests assume the scores were assigned without knowledge of the outcome, which the ordering figure shows was not the case.",
+      ],
+      practice: [
+        "Do not cite this p-value as evidence that the instrument predicts clustering; the arithmetic is right and the inference is not available.",
+        "A genuine test requires scores assigned before the season they are used to predict, which is a prospective design rather than a reanalysis.",
+      ],
+      ev: `Fisher p = ${fmt(v.fisher.p, 4)} · permutation p = ${fmt(v.permutation.p, 4)} (1 in ${v.permutation.n_arrangements}) · n = ${v.fisher.n}, OR not finite`,
+    },
+
+    "fig-attack": {
+      head: "Neither cluster can be called the worse affected of the two",
+      shows: [
+        `The rates differ by little and their intervals overlap heavily (comparison p = ${fmt(v.attack_rate_comparison.p, 2)}).`,
+        `Each is estimated on a small number of enumerated attendees, so neither supports a statement about which premise was worse affected.`,
+      ],
+      derived: [
+        "Wilson score intervals are plotted, with exact Clopper–Pearson limits available in the tooltip; the two agree closely at these denominators.",
+        `The comparison is across ${v.attack_rate_comparison.n} attendees in total, an odds ratio of ${fmt(v.attack_rate_comparison.odds_ratio, 2)} with a 95% interval from ${fmt(v.attack_rate_comparison.ci_lo, 2)} to ${fmt(v.attack_rate_comparison.ci_hi, 2)}.`,
+      ],
+      practice: [
+        "Report attack rates with intervals; the point estimates alone would suggest a difference between the premises that the data do not establish.",
+        "Enumerating the exposed denominator properly during an investigation is what makes these rates estimable at all, and is worth protecting as practice.",
+      ],
+      ev: `Comparison p = ${fmt(v.attack_rate_comparison.p, 2)} · OR ${fmt(v.attack_rate_comparison.odds_ratio, 2)} (95% CI ${fmt(v.attack_rate_comparison.ci_lo, 2)}–${fmt(v.attack_rate_comparison.ci_hi, 2)}) · n = ${v.attack_rate_comparison.n}`,
+    },
+
+    "fig-power": {
+      head: "A real test has to be prospective and multi-district",
+      shows: [
+        `A single district of ${c.n_frame} premises reaches about ${pct(100 * v.power_single_district, 0)} power against a plausible contrast.`,
+        "The premises needed per arm exceed what one district holds under every scenario examined.",
+      ],
+      derived: [
+        `Power is computed for the Fisher exact test across assumed cluster risks, against a baseline premise-season risk of ${pct(100 * v.baseline_premise_season_risk, 1)}.`,
+        "The constraint is the number of premises and the rarity of clustering, not the analysis method, so no reanalysis of the existing data can recover power.",
+      ],
+      practice: [
+        "Any genuine validation has to be multi-district and prospective; propose it as such or not at all.",
+        "This figure is the constructive answer to the ordering problem: it states what a real test would require rather than only what the current evidence cannot show.",
+      ],
+      ev: `Single-district power ≈ ${pct(100 * v.power_single_district, 0)} · baseline premise-season risk ${pct(100 * v.baseline_premise_season_risk, 1)} · ${c.n_frame} premises available`,
+    },
+
+    "fig-ranking": {
+      head: "The ranking is finer than the instrument's actual resolution",
+      shows: [
+        `Ranks 1 and 2 both scored ${d.targeting.ranked[0].total}, and ranks 3 to 7 all scored 12.`,
+        "Ties are broken alphabetically rather than by risk, so the order below the high-risk band is close to arbitrary.",
+      ],
+      derived: [
+        `All ${d.targeting.n_scored} scored premises are listed in priority order; the other ${d.targeting.n_unscored} carry no score and cannot be placed at all.`,
+        "The tie structure follows from a six-domain three-level instrument, which can only produce a limited number of distinct totals.",
+      ],
+      practice: [
+        "Use the bands rather than the ranks when drawing a visit list, and allocate within a band on operational grounds rather than pretending the order is informative.",
+        "Presenting a numbered list implies a precision the instrument does not have, so publish it as grouped rather than ranked.",
+      ],
+      ev: `${d.targeting.n_scored} ranked, ${d.targeting.n_unscored} unplaceable · ranks 1–2 tied at ${d.targeting.ranked[0].total}, ranks 3–7 tied at 12 · ties broken alphabetically`,
+    },
+
+    "fig-capacity": {
+      head: "However large the visit budget, the instrument directs one visit in eight",
+      shows: [
+        `A visit list drawn from the instrument reaches at most ${pct(d.targeting.max_frame_coverage_pct)} of the enumerated frame.`,
+        `The curve stops at ${d.targeting.n_scored} visits because beyond the scored set the instrument returns nothing to prioritise.`,
+      ],
+      derived: [
+        "Coverage is plotted as the visit budget grows, against what the same budget would reach if the frame were fully scored.",
+        "The ceiling is a property of coverage, not of the budget, which is why adding visits does not raise it.",
+      ],
+      practice: [
+        "Plan visits from the enumerated frame and use the instrument to order the portion of it that is scored, rather than treating the scored set as the whole list.",
+        "The gap between the two curves is the return on completing the frame, expressed in premises reached per visit.",
+      ],
+      ev: `Ceiling ${pct(d.targeting.max_frame_coverage_pct)} of frame · curve ends at ${d.targeting.n_scored} visits · ${d.targeting.n_unscored} premises unreachable by the instrument`,
+    },
+
+    "fig-decision": {
+      head: "Three actions, in order, and only the first changes what can be decided",
+      shows: [
+        `Completing the frame is the only action that alters the instrument's reach, currently ${pct(d.targeting.max_frame_coverage_pct)} of the visit list.`,
+        "Documenting the ordering and repairing the threshold are both corrections of record rather than changes of capability.",
+      ],
+      derived: [
+        "The ordering follows from which constraint binds: coverage limits every downstream use, while the threshold and documentation defects are independent of each other and of coverage.",
+        "Each action is stated so that it can be carried out with resources the district already has.",
+      ],
+      practice: [
+        `Score the ${c.n_unscored} unassessed premises using the walkthrough already performed ${c.n_scored} times.`,
+        `Record the authoring date of ${v.instrument_authored} and the cluster ordering in the risk profile itself.`,
+        `Correct the epidemic formula, declare the ${t.excluded_year} exclusion, and adopt the negative binomial threshold of ${fmt(t.negbin.threshold, 0)} cases per week.`,
+      ],
+      ev: `${c.n_unscored} premises to score · instrument dated ${v.instrument_authored} · NB threshold ${fmt(t.negbin.threshold, 0)}/week replaces μ + 1σ`,
+    },
+  };
+}
+
 function figDecision(d) {
   const p = $("fig-decision");
   p.innerHTML = "";
@@ -1576,6 +2008,10 @@ function notes(d) {
    ========================================================================== */
 async function main() {
   const d = await (await fetch("data/data.json")).json();
+
+  // The insights quote the payload, so they are built once it has arrived and
+  // before any figure is drawn.
+  INSIGHTS = buildInsights(d);
 
   $("brand-meta").textContent =
     `${d.meta.district}, ${d.meta.state} · ${d.meta.years[0]}–${d.meta.years[1]} · ` +

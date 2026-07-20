@@ -49,6 +49,13 @@
 
   --accent: #104281;
 
+  /* The insight control. Taken from the status ramp rather than the
+     categorical slots, which are spoken for: a control tinted with a series
+     colour reads as belonging to that series. Amber is reserved and never
+     drawn as data, so it can carry an action without ambiguity. */
+  --insight:      #b45309;
+  --insight-ink:  #ffffff;
+
   --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
@@ -82,6 +89,14 @@
     --cat-6: #d95926;
 
     --accent: #9ec5f4;
+
+  --insight:     #f0a02a;
+  --insight-ink: #171003;
+
+    /* On a dark plane the light-mode amber sits too close to the surface to
+       read as a filled control, so the fill lightens and the label inverts. */
+    --insight:     #f0a02a;
+    --insight-ink: #171003;
   }
 }
 
@@ -272,7 +287,7 @@ a { color: var(--accent); text-underline-offset: 3px; text-decoration-thickness:
   position: relative;
 }
 
-.fig-head { flex: none; padding-right: 120px; }
+.fig-head { flex: none; }
 .fig-title { font-size: 13px; font-weight: 600; color: var(--accent); margin: 0; line-height: 1.25; letter-spacing: -0.01em; }
 .fig-sub { font-size: 11px; color: var(--ink-2); margin: 3px 0 0; line-height: 1.35; }
 .fig-note { flex: none; font-size: 10.5px; color: var(--muted); margin: 6px 0 0; padding-top: 5px; border-top: 1px solid var(--hairline); line-height: 1.4; }
@@ -335,12 +350,128 @@ tbody tr.em td { color: var(--ink); font-weight: 600; }
 /* Anchored to the card, not the plot: at the foot of the body it lands on the
    x-axis labels of every time series. */
 .table-toggle {
-  position: absolute; right: 64px; top: 8px; z-index: 6;
   font-size: 10px; color: var(--muted);
   background: var(--surface); border: 1px solid var(--hairline);
   cursor: pointer; padding: 2px 6px; border-radius: 5px; font-family: var(--sans);
 }
 .table-toggle:hover { color: var(--ink); border-color: var(--axis); }
+
+/* --------------------------------------------------------------------------
+   card controls
+
+   One flex row owns the toggles. They were previously placed one by one
+   against the card's right edge, each with a hardcoded offset, which held
+   only while every card carried all three buttons at the width they were
+   measured at. Order is declared here rather than left to the order the
+   buttons happen to be constructed in: the table view is built at the end of
+   each figure's draw, the expander during the figure shell.
+   -------------------------------------------------------------------------- */
+.fig-tools {
+  position: absolute; right: 10px; top: 8px; z-index: 7;
+  display: flex; align-items: center; gap: 6px;
+}
+.fig-tools .insight-toggle { order: 1; }
+.fig-tools .table-toggle   { order: 2; }
+.fig-tools .fig-expand     { order: 3; }
+/* Inside the expanded view the expander is redundant: the card already fills
+   the stage and the insight toggle closes back out of it. */
+.zoomed.insight .fig-expand { display: none; }
+
+/* The head has to clear the strip. It is measured rather than guessed at, so
+   a longer button label cannot run under the title. */
+.fig-head { padding-right: 0; }
+.fig-title, .fig-sub { padding-right: 186px; }
+.zoomed .fig-title, .zoomed .fig-sub { padding-right: 200px; }
+.zoomed.insight .fig-title, .zoomed.insight .fig-sub { padding-right: 0; }
+
+/* --------------------------------------------------------------------------
+   insight
+
+   The one filled control on the card. Every other affordance here is an
+   outlined chip in --muted, so a single solid chip is found without the
+   reader hunting for it and without adding a second competing accent: the
+   fill is the status ramp's amber, which is reserved and never carries a
+   series, so it cannot be mistaken for data.
+   -------------------------------------------------------------------------- */
+.insight-toggle {
+  display: flex; align-items: center; gap: 5px;
+  font-family: var(--sans); font-size: 10px; font-weight: 600; letter-spacing: 0.02em;
+  color: var(--insight-ink); background: var(--insight); border: 1px solid var(--insight);
+  cursor: pointer; padding: 2px 8px 2px 6px; border-radius: 5px;
+  transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease);
+}
+.insight-toggle:hover { transform: translateY(-1px); box-shadow: 0 3px 10px -3px var(--insight); }
+.insight-toggle:focus-visible { outline: 2px solid var(--insight); outline-offset: 2px; }
+.insight-toggle .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.85; }
+
+/* The panel is laid out at all times and revealed by the grid; it is display:
+   none outside the expanded view so it is not reachable by tab or by a screen
+   reader while it is not on screen. */
+.fig-insight { display: none; }
+
+.zoomed.insight > .fig {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(340px, 0.85fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: 22px;
+}
+.zoomed.insight .fig-head { grid-column: 1; grid-row: 1; }
+.zoomed.insight .fig-body { grid-column: 1; grid-row: 2; }
+.zoomed.insight .fig-note { grid-column: 1; grid-row: 3; }
+
+/* The column runs the full height of the card. Sections flow from the top and
+   the evidence line is pushed to the foot, so the panel is anchored at both
+   ends rather than trailing off after the last point. */
+.zoomed.insight .fig-insight {
+  display: flex; flex-direction: column; min-height: 0;
+  grid-column: 2; grid-row: 1 / -1;
+  border-left: 1px solid var(--hairline); padding-left: 22px;
+}
+.ins-head { display: flex; align-items: center; justify-content: space-between; flex: none; }
+.ins-kicker {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase;
+  color: var(--insight); margin: 0 0 8px;
+}
+.ins-h {
+  font-size: 16px; font-weight: 650; line-height: 1.3; letter-spacing: -0.01em;
+  color: var(--ink); margin: 0 0 14px; flex: none;
+}
+.ins-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.ins-scroll::-webkit-scrollbar { width: 6px; }
+.ins-scroll::-webkit-scrollbar-thumb { background: var(--axis); border-radius: 3px; }
+
+.ins-sec { margin: 0 0 16px; }
+.ins-sec h5 {
+  font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); margin: 0 0 7px;
+}
+.ins-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.ins-sec li {
+  position: relative; padding-left: 15px;
+  font-size: 13px; line-height: 1.5; color: var(--ink-2);
+}
+.ins-sec li:before {
+  content: ""; position: absolute; left: 0; top: 9px;
+  width: 7px; height: 1px; background: var(--axis);
+}
+.ins-sec li b, .ins-sec li strong { color: var(--ink); font-weight: 600; }
+
+.ins-ev {
+  flex: none; margin: 14px 0 0;
+  font-family: var(--mono); font-size: 11px; line-height: 1.55; color: var(--ink-2);
+  background: var(--surface-2); border-left: 2px solid var(--insight);
+  padding: 8px 10px; border-radius: 0 5px 5px 0;
+}
+
+/* Below the split's minimum the two columns stop being readable side by side,
+   so the insight moves under the chart and the card scrolls. */
+@media (max-width: 900px) {
+  .zoomed.insight > .fig { display: flex; flex-direction: column; overflow-y: auto; }
+  .zoomed.insight .fig-insight { border-left: 0; border-top: 1px solid var(--hairline); padding: 14px 0 0; margin-top: 12px; }
+  .zoomed.insight .fig-body { min-height: 260px; }
+  .zoomed.insight .ins-scroll { overflow: visible; }
+}
+
 
 /* --------------------------------------------------------------------------
    expand
@@ -355,7 +486,6 @@ tbody tr.em td { color: var(--ink); font-weight: 600; }
    the expanded chart reflows into the larger cell instead of being scaled.
    -------------------------------------------------------------------------- */
 .fig-expand {
-  position: absolute; right: 10px; top: 8px; z-index: 6;
   font-size: 10px; color: var(--muted);
   background: var(--surface); border: 1px solid var(--hairline);
   cursor: pointer; padding: 2px 6px; border-radius: 5px; font-family: var(--sans);
@@ -375,9 +505,7 @@ tbody tr.em td { color: var(--ink); font-weight: 600; }
 }
 .zoomed .fig-title { font-size: 16px; }
 .zoomed .fig-sub, .zoomed .fig-note { font-size: 12px; }
-.zoomed .fig-expand, .zoomed .table-toggle { top: 14px; }
-.zoomed .fig-expand { right: 18px; }
-.zoomed .table-toggle { right: 76px; }
+.zoomed .fig-tools { top: 14px; right: 18px; }
 
 .table-view {
   position: absolute; inset: 0; z-index: 5;

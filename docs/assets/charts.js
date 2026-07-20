@@ -258,12 +258,27 @@ export function legend(container, items) {
   return box;
 }
 
+/**
+ * The card's control strip.
+ *
+ * The three toggles used to be positioned independently against the card's
+ * right edge, each with its own `right:` offset. That holds only while all
+ * three are present and all three are the width they were measured at: a
+ * card without a table view leaves a gap, and a wider label overlaps its
+ * neighbour. One flex row owns the spacing instead, and the buttons declare
+ * their order in CSS rather than relying on the sequence they are built in.
+ */
+function tools(fig) {
+  return fig.querySelector(".fig-tools") || html("div", { class: "fig-tools" }, fig);
+}
+
 /** Every chart ships a table view. Identity is never carried by colour alone. */
 export function tableView(container, columns, rows, label = "Table") {
   // The toggle hangs off the figure card, not the plot: anchored to the plot it
   // lands on whatever mark occupies the top right corner. The table itself
   // still overlays the plot only, leaving the title and caption readable.
-  const btn = html("button", { class: "table-toggle", text: label }, container.closest(".fig") || container);
+  const fig = container.closest(".fig");
+  const btn = html("button", { class: "table-toggle", text: label }, fig ? tools(fig) : container);
   const wrap = html("div", { class: "table-view scroller", hidden: "" }, container);
   const table = html("table", {}, wrap);
   const thead = html("thead", {}, table);
@@ -310,7 +325,7 @@ export function remember(root = document) {
 /* --------------------------------------------------------------------------
    figure shell
    -------------------------------------------------------------------------- */
-export function figure(parent, { title, sub, note }) {
+export function figure(parent, { title, sub, note, insight }) {
   // A figure owns its placeholder outright, so a redraw replaces the card
   // rather than appending a second one beside it.
   parent.innerHTML = "";
@@ -320,8 +335,107 @@ export function figure(parent, { title, sub, note }) {
   if (sub) html("p", { class: "fig-sub", text: sub }, head);
   const body = html("div", { class: "fig-body" }, fig);
   if (note) html("figcaption", { class: "fig-note", html: note }, fig);
+  if (insight) insightPanel(fig, insight);
   expandable(fig);
   return { fig, head, body };
+}
+
+/* --------------------------------------------------------------------------
+   insight
+
+   A figure states what was measured. The insight states what the measurement
+   means and what should change because of it: the step a reader would
+   otherwise have to make unaided, and the step on which the analysis either
+   earns its keep or does not.
+
+   It opens into the expanded view rather than over the chart, because most of
+   these claims are only checkable while the chart is in front of you: the
+   reader should be able to follow "the break is one month wide, not a ramp"
+   with their eye on the break. The card lifts to fill the stage, the chart
+   redraws into the left column at full size, and the argument occupies the
+   right. Nothing about the figure is obscured.
+   -------------------------------------------------------------------------- */
+
+/** Section labels are fixed, so every card makes the same three moves in the
+    same order and the reader learns the shape once. */
+const SECTIONS = [
+  ["shows", "What the analysis shows"],
+  ["derived", "How it was derived"],
+  ["practice", "What changes in practice"],
+];
+
+function insightPanel(fig, ins) {
+  const panel = html("aside", { class: "fig-insight", role: "note", "aria-label": "Insight" }, fig);
+
+  const head = html("div", { class: "ins-head" }, panel);
+  html("p", { class: "ins-kicker", text: "Insight" }, head);
+  html("h4", { class: "ins-h", html: ins.head }, panel);
+
+  const scroll = html("div", { class: "ins-scroll" }, panel);
+  for (const [key, label] of SECTIONS) {
+    const points = ins[key];
+    if (!points || !points.length) continue;
+    const sec = html("section", { class: "ins-sec" }, scroll);
+    html("h5", { text: label }, sec);
+    const list = html("ul", {}, sec);
+    for (const p of points) html("li", { html: p }, list);
+  }
+  // The evidence line is the audit trail for everything above it, so it sits
+  // at the foot of the column rather than after the last point: pinned there,
+  // it reads as the footing of the argument at any panel height.
+  if (ins.ev) html("p", { class: "ins-ev", html: ins.ev }, panel);
+
+  const btn = html("button", { class: "insight-toggle", type: "button", "aria-expanded": "false" }, tools(fig));
+  html("span", { class: "dot", "aria-hidden": "true" }, btn);
+  html("span", { text: "Insight" }, btn);
+  insightLabel(btn, fig.parentElement?.classList.contains("insight"));
+  btn.addEventListener("click", () => toggleInsight(fig.parentElement));
+  return panel;
+}
+
+function insightLabel(btn, open) {
+  btn.setAttribute("aria-expanded", String(!!open));
+  btn.setAttribute("aria-label", open ? "Close insight" : "Read the insight for this figure");
+  btn.lastChild.textContent = open ? "Close" : "Insight";
+}
+
+/**
+ * Opening an insight expands the card as a side effect.
+ *
+ * The two states are kept separate on the placeholder, `zoomed` for the
+ * lift and `insight` for the second column, so that a reader who expanded a
+ * figure first, read it, and then asked for the insight is not thrown back to
+ * the grid and made to expand again. Closing the insight leaves the figure
+ * expanded, which is where they were.
+ */
+function toggleInsight(host) {
+  if (!host) return;
+  const open = host.classList.contains("insight");
+  if (open) {
+    setInsight(host, false);
+    // The insight was what lifted the card, so put it back; a card the reader
+    // had already expanded stays expanded.
+    if (host.dataset.liftedBy === "insight") toggle(host);
+    return;
+  }
+  for (const other of document.querySelectorAll(".insight")) setInsight(other, false);
+  if (!host.classList.contains("zoomed")) {
+    host.dataset.liftedBy = "insight";
+    toggle(host);
+  } else {
+    delete host.dataset.liftedBy;
+  }
+  setInsight(host, true);
+}
+
+function setInsight(host, on) {
+  host.classList.toggle("insight", on);
+  const btn = host.querySelector(".insight-toggle");
+  if (btn) insightLabel(btn, on);
+  if (!on) delete host.dataset.liftedBy;
+  // The chart has a narrower cell with the insight open than without, so it is
+  // laid out again rather than squeezed.
+  host.dispatchEvent(new CustomEvent("fig:zoom", { bubbles: true, detail: { open: true } }));
 }
 
 /* --------------------------------------------------------------------------
@@ -341,7 +455,7 @@ const COLLAPSE = "⤡";
 
 function expandable(fig) {
   const host = fig.parentElement;
-  const btn = html("button", { class: "fig-expand", type: "button" }, fig);
+  const btn = html("button", { class: "fig-expand", type: "button" }, tools(fig));
   html("span", { "aria-hidden": "true" }, btn);
   html("span", {}, btn);
   // The button is rebuilt with the figure, so it reads its label off the
@@ -367,9 +481,15 @@ function toggle(host) {
   const first = host.getBoundingClientRect();
   if (open) {
     host.classList.remove("zoomed");
+    // The insight column exists only inside the expanded view, so collapsing
+    // the card takes it with it however the collapse was triggered.
+    setInsight(host, false);
     document.body.classList.remove("has-zoom");
   } else {
-    for (const other of document.querySelectorAll(".zoomed")) other.classList.remove("zoomed");
+    for (const other of document.querySelectorAll(".zoomed")) {
+      other.classList.remove("zoomed");
+      setInsight(other, false);
+    }
     document.body.classList.add("has-zoom");
     host.classList.add("zoomed");
   }
@@ -398,7 +518,12 @@ function toggle(host) {
   );
 }
 
-// Escape leaves the expanded view, matching the back button.
+// Escape unwinds one layer at a time: the insight first, then the expanded
+// view. Closing both at once would drop a reader who opened an insight from an
+// already-expanded figure back to the grid in one keystroke.
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape") toggle(document.querySelector(".zoomed"));
+  if (e.key !== "Escape") return;
+  const withInsight = document.querySelector(".insight");
+  if (withInsight) toggleInsight(withInsight);
+  else toggle(document.querySelector(".zoomed"));
 });
